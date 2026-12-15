@@ -1,6 +1,27 @@
 import { expect, test } from 'bun:test';
 import { z } from 'zod';
-import { cmsConfig, contractFields, date, group, image, line, list, optionalParagraph, paragraph, richText, type CmsConfigInput, type CmsField, type ContentFolder } from '../src/index.ts';
+import {
+  LOGIN_CONTENT_FILES,
+  RESERVED_SLUGS,
+  canLoginSavePath,
+  choice,
+  cmsConfig,
+  contractFields,
+  date,
+  group,
+  image,
+  isSiteSlug,
+  line,
+  list,
+  optionalChoice,
+  optionalLine,
+  optionalParagraph,
+  paragraph,
+  richText,
+  type CmsConfigInput,
+  type CmsField,
+  type ContentFolder
+} from '../src/index.ts';
 
 const pageContract = z.strictObject({
   hero: group(
@@ -318,4 +339,96 @@ test('the identifier field type only accepts the folder contract field names', (
     identifierField: 'title'
   };
   expect(typed.identifierField as string).toBe('title');
+});
+
+test('low-cognitive-load builders emit select options, readonly flags, hints, summaries, and singular list labels without YAML anchors', () => {
+  const reviewItem = group('Review', {
+    author: line('Author'),
+    tag: choice('Session type', { home: 'At home', calm: 'Calm' }, { hint: 'Used for filtering.' })
+  });
+  const schema = z.strictObject({
+    slug: optionalLine('Booking workspace', { hint: 'Managed by operator.', shared: true, readonly: true }),
+    topic: optionalChoice('Topic', { tips: 'Tips', guides: 'Guides' }, { shared: true }),
+    section: group('Hero', { title: line('Title') }, { collapsed: true, hint: 'First screen.', summary: '{{title}}' }),
+    primaryReviews: list('Google reviews', reviewItem, { hint: 'Shown first.', summary: '{{author}} ({{tag}})', labelSingular: 'Google review' }),
+    secondaryReviews: list('Facebook reviews', reviewItem, { summary: '{{author}} ({{tag}})', labelSingular: 'Facebook review' })
+  });
+  const fields = contractFields(schema);
+  expect(named(fields, 'slug')).toEqual({
+    name: 'slug',
+    label: 'Booking workspace',
+    i18n: 'duplicate',
+    hint: 'Managed by operator.',
+    widget: 'string',
+    required: false,
+    readonly: true
+  });
+  expect(named(fields, 'topic')).toEqual({
+    name: 'topic',
+    label: 'Topic',
+    i18n: 'duplicate',
+    widget: 'select',
+    required: false,
+    options: [
+      { value: 'tips', label: 'Tips' },
+      { value: 'guides', label: 'Guides' }
+    ]
+  });
+  expect(named(fields, 'section')).toMatchObject({
+    widget: 'object',
+    collapsed: true,
+    hint: 'First screen.',
+    summary: '{{title}}'
+  });
+  expect(named(fields, 'primaryReviews')).toMatchObject({
+    widget: 'list',
+    hint: 'Shown first.',
+    summary: '{{author}} ({{tag}})',
+    label_singular: 'Google review'
+  });
+  // Cloned options ensure Bun.YAML.stringify never emits YAML anchors when a group is reused.
+  const yaml = Bun.YAML.stringify(fields, null, 2);
+  expect(yaml).not.toMatch(/^\s*[&*]\w+/m);
+});
+
+test('cmsConfig supports siteUrl, collectionsFirst ordering, and folder display metadata', () => {
+  const config = cmsConfig({
+    ...input,
+    siteUrl: 'https://client.example.test',
+    collectionsFirst: true,
+    fileGroups: [{ name: 'pages', label: 'Pages', files: [] }],
+    collections: [
+      {
+        name: 'posts',
+        label: 'Blog posts',
+        labelSingular: 'Post',
+        icon: 'article',
+        summary: '{{title}} ({{published}})',
+        sortableFields: ['published', 'title'],
+        folder: 'src/lib/content/posts',
+        contract: postContract
+      }
+    ]
+  });
+  expect(config.site_url).toBe('https://client.example.test');
+  expect(config.display_url).toBe('https://client.example.test');
+  expect(config.collections?.map(({ name }) => name)).toEqual(['posts', 'pages']);
+  expect(config.collections?.[0]).toMatchObject({
+    icon: 'article',
+    summary: '{{title}} ({{published}})',
+    sortable_fields: ['published', 'title']
+  });
+  expect(() => cmsConfig({ ...input, siteUrl: 'https://client.example.test/subpath' })).toThrow('site URL');
+});
+
+test('exported Login slug and file save helpers match the login relay rules', () => {
+  expect(RESERVED_SLUGS.has('login')).toBe(true);
+  expect(isSiteSlug('fg-massages')).toBe(true);
+  expect(isSiteSlug('admin')).toBe(false);
+  expect(LOGIN_CONTENT_FILES.length).toBe(3);
+  expect(canLoginSavePath('src/lib/content/home.fr.json')).toBe(true);
+  expect(canLoginSavePath('src/lib/content/posts/ete-a-montreal.fr.md')).toBe(true);
+  expect(canLoginSavePath('static/images/uploads/photo.webp')).toBe(true);
+  expect(canLoginSavePath('src/lib/content/posts/nested/entry.fr.md')).toBe(false);
+  expect(canLoginSavePath('static/images/uploads/logo.svg')).toBe(false);
 });
