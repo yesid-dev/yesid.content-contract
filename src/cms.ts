@@ -24,6 +24,11 @@ export interface ContentFolder<Contract extends z.ZodObject = z.ZodObject> {
   name: string;
   label: string;
   labelSingular?: string;
+  /** A Material Symbols name. */
+  icon?: string;
+  /** Entry list summary template, such as `{{title}} ({{date}})`. */
+  summary?: string;
+  sortableFields?: readonly string[];
   folder: string;
   contract: Contract;
   /**
@@ -49,12 +54,16 @@ export interface CmsConfigInput {
   loginOrigin: string;
   /** This site's name on the login service, as in `login.example.com/<siteSlug>/`. */
   siteSlug: string;
+  /** Live site origin, shown as a link in Sveltia's header (`site_url` and `display_url`). */
+  siteUrl?: string;
   locales: readonly string[];
   defaultLocale: string;
   singletons?: readonly ContentFile[];
   fileGroups?: readonly ContentFileGroup[];
   // `any`, so a folder typed against its own contract fits: `identifierField` makes the type invariant. cmsConfig checks the name.
   collections?: readonly ContentFolder<any>[];
+  /** Put addable folders (such as Blog) ahead of file groups in the CMS sidebar. */
+  collectionsFirst?: boolean;
   branch?: string;
   mediaFolder?: string;
   publicFolder?: string;
@@ -70,6 +79,8 @@ export interface CmsConfig {
     api_root: string;
     graphql_api_root: string;
   };
+  site_url?: string;
+  display_url?: string;
   media_folder: string;
   public_folder: string;
   slug: typeof PLAIN_SLUGS;
@@ -101,6 +112,9 @@ interface CmsFolder {
   name: string;
   label: string;
   label_singular?: string;
+  icon?: string;
+  summary?: string;
+  sortable_fields?: string[];
   folder: string;
   create: true;
   extension: 'md';
@@ -124,9 +138,30 @@ const SAFE_UPLOADS = {
 } as const;
 
 /** Site names the login service keeps for its own pages: `RESERVED` in yesid.login. It refuses them either way; this says so at build time. */
-const RESERVED_SLUGS = new Set(['auth', 'api', 'admin', 'login', 'editor', 'account', 'privacy', 'terms', 'legal', 'relay']);
+export const RESERVED_SLUGS: ReadonlySet<string> = new Set([
+  'auth',
+  'api',
+  'admin',
+  'login',
+  'editor',
+  'account',
+  'privacy',
+  'terms',
+  'legal',
+  'relay'
+]);
 
-const isSiteSlug = (slug: string): boolean => typeof slug === 'string' && /^[a-z0-9][a-z0-9.-]{0,62}$/.test(slug) && !RESERVED_SLUGS.has(slug);
+export const isSiteSlug = (slug: string): boolean =>
+  typeof slug === 'string' && /^[a-z0-9][a-z0-9.-]{0,62}$/.test(slug) && !RESERVED_SLUGS.has(slug);
+
+/** File path patterns accepted by yesid.login's save relay (`CONTENT_FILES` in yesid.login). */
+export const LOGIN_CONTENT_FILES: readonly RegExp[] = [
+  /^src\/lib\/content\/[\w.-]+\.json$/,
+  /^src\/lib\/content\/[a-z][a-z0-9-]*\/[\w.~-]+\.md$/,
+  /^static\/images\/uploads\/[\w~-]+\.(webp|png|jpe?g|avif)$/
+];
+
+export const canLoginSavePath = (path: string): boolean => LOGIN_CONTENT_FILES.some((rule) => rule.test(path));
 
 /** HTTP or HTTPS and a host, with nothing after it, in any spelling a browser accepts. */
 const isOrigin = (value: string): boolean => /^https?:\/\/[^/\\?#@\s]+$/i.test(value) && URL.canParse(value);
@@ -137,9 +172,10 @@ function refuseRepeats(names: readonly string[], where: string): void {
 }
 
 /** Refuses a setup that would only fail later, in the editor or on the login service. */
-function checkInput({ repo, loginOrigin, siteSlug, locales, defaultLocale, singletons = [], fileGroups = [], collections = [], branch }: CmsConfigInput): void {
+function checkInput({ repo, loginOrigin, siteSlug, siteUrl, locales, defaultLocale, singletons = [], fileGroups = [], collections = [], branch }: CmsConfigInput): void {
   if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) throw new Error(`The repository "${repo}" is not owner/name`);
   if (!isOrigin(loginOrigin)) throw new Error(`The login origin "${loginOrigin}" must be only an HTTP or HTTPS origin, like https://login.example.com`);
+  if (siteUrl !== undefined && !isOrigin(siteUrl)) throw new Error(`The site URL "${siteUrl}" must be only an HTTP or HTTPS origin, like https://example.com`);
   if (!isSiteSlug(siteSlug)) throw new Error(`The site slug "${siteSlug}" is not valid`);
   if (!locales.includes(defaultLocale)) throw new Error(`The default language "${defaultLocale}" is not in the list of languages`);
   if (branch?.trim() === '') throw new Error('The branch cannot be blank');
@@ -173,11 +209,14 @@ function listField(name: string, schema: z.ZodArray<z.ZodType>, meta: FieldMeta)
   return {
     name,
     label: meta.label,
+    ...(meta.labelSingular ? { label_singular: meta.labelSingular } : {}),
     widget: 'list',
     i18n: true,
     collapsed: true,
     ...(meta.optional ? { required: false } : {}),
+    ...(meta.summary ? { summary: meta.summary } : {}),
     ...locked,
+    ...(meta.options ? structuredClone(meta.options) : {}),
     ...items
   };
 }
@@ -193,9 +232,22 @@ function toField(name: string, schema: z.ZodType): CmsField {
 
   if (schema instanceof z.ZodArray) return { ...listField(name, schema as z.ZodArray<z.ZodType>, meta), ...common };
   if (schema instanceof z.ZodObject) {
-    return { ...common, widget: 'object', collapsed: meta.collapsed ?? true, fields: fieldsOf(schema.shape) };
+    return {
+      ...common,
+      widget: 'object',
+      collapsed: meta.collapsed ?? true,
+      ...(meta.summary ? { summary: meta.summary } : {}),
+      ...(meta.options ? structuredClone(meta.options) : {}),
+      fields: fieldsOf(schema.shape)
+    };
   }
-  return { ...common, widget: meta.widget, ...(meta.optional ? { required: false } : {}), ...meta.options };
+  return {
+    ...common,
+    widget: meta.widget,
+    ...(meta.optional ? { required: false } : {}),
+    ...(meta.readonly ? { readonly: true } : {}),
+    ...(meta.options ? structuredClone(meta.options) : {})
+  };
 }
 
 const toFile = ({ name, label, file, contract }: ContentFile): CmsFile => ({
@@ -216,10 +268,13 @@ const toGroup = ({ name, label, icon, files }: ContentFileGroup): CmsFileGroup =
   files: files.map(toFile)
 });
 
-const toFolder = ({ name, label, labelSingular, folder, contract, identifierField }: ContentFolder): CmsFolder => ({
+const toFolder = ({ name, label, labelSingular, icon, summary, sortableFields, folder, contract, identifierField }: ContentFolder): CmsFolder => ({
   name,
   label,
   ...(labelSingular ? { label_singular: labelSingular } : {}),
+  ...(icon ? { icon } : {}),
+  ...(summary ? { summary } : {}),
+  ...(sortableFields?.length ? { sortable_fields: [...sortableFields] } : {}),
   folder,
   create: true,
   extension: 'md',
@@ -236,8 +291,10 @@ export const contractFields = (contract: z.ZodObject): CmsField[] => fieldsOf(co
 /** A site's whole editor setup. Saves only reach a branch the login service also allows. */
 export function cmsConfig(input: CmsConfigInput): CmsConfig {
   checkInput(input);
-  const { repo, loginOrigin, siteSlug, locales, defaultLocale, singletons, fileGroups = [], collections = [] } = input;
-  const groups = [...fileGroups.map(toGroup), ...collections.map(toFolder)];
+  const { repo, loginOrigin, siteSlug, siteUrl, locales, defaultLocale, singletons, fileGroups = [], collections = [], collectionsFirst = false } = input;
+  const groups = collectionsFirst
+    ? [...collections.map(toFolder), ...fileGroups.map(toGroup)]
+    : [...fileGroups.map(toGroup), ...collections.map(toFolder)];
 
   return {
     backend: {
@@ -249,6 +306,7 @@ export function cmsConfig(input: CmsConfigInput): CmsConfig {
       api_root: `${loginOrigin}/${siteSlug}`,
       graphql_api_root: `${loginOrigin}/${siteSlug}`
     },
+    ...(siteUrl ? { site_url: siteUrl, display_url: siteUrl } : {}),
     media_folder: input.mediaFolder ?? 'static/images/uploads',
     public_folder: input.publicFolder ?? '/images/uploads',
     slug: structuredClone(PLAIN_SLUGS),

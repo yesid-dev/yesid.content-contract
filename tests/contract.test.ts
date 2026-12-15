@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { z } from 'zod';
-import { canonicalJson, date, group, image, line, list, optionalParagraph, paragraph, richText } from '../src/index.ts';
+import { canonicalJson, choice, date, group, image, line, list, optionalChoice, optionalLine, optionalParagraph, paragraph, richText } from '../src/index.ts';
 
 const contract = z.strictObject({
   hero: group('Top of page', {
@@ -91,4 +91,23 @@ test('canonicalJson rewrites a file in the contract order, so an editor save sta
 
 test('canonicalJson refuses content the contract refuses', () => {
   expect(() => canonicalJson(contract, JSON.stringify({ ...valid(), extra: true }))).toThrow();
+});
+
+test('optionalLine defaults to empty string and accepts any text', () => {
+  const schema = z.strictObject({ note: optionalLine('Note') });
+  expect(schema.parse({}).note).toBe('');
+  expect(schema.parse({ note: 'Hello' }).note).toBe('Hello');
+});
+
+test('choice and optionalChoice restrict values to declared keys', () => {
+  const tag = choice('Category', { home: 'At home', clinic: 'Clinic' });
+  expect(tag.safeParse('home').success).toBe(true);
+  expect(tag.safeParse('invalid').success).toBe(false);
+  expect(() => choice('Empty', {} as Record<never, string>)).toThrow('Empty');
+
+  const opt = optionalChoice('Topic', { tips: 'Tips', news: 'News' });
+  expect(opt.parse(undefined)).toBe('');
+  expect(opt.safeParse('').success).toBe(true);
+  expect(opt.safeParse('tips').success).toBe(true);
+  expect(opt.safeParse('typo').success).toBe(false);
 });

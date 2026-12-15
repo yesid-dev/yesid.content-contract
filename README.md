@@ -44,16 +44,19 @@ Write `config` to YAML in a build script, with `Bun.YAML.stringify(config, null,
 
 | Builder | CMS field | Rule |
 | --- | --- | --- |
-| `line(label, hint?)` | `string` | Not blank |
-| `paragraph(label, hint?)` | `text` | Not blank |
-| `optionalParagraph(label, hint?)` | `text` | May be empty |
-| `richText(label, hint?)` | `richtext` | Not blank |
+| `line(label, hintOrOptions?)` | `string` | Not blank (`{ hint, shared, readonly }`) |
+| `optionalLine(label, hintOrOptions?)` | `string` | Defaults to `""`, may be empty (`{ hint, shared, readonly }`) |
+| `paragraph(label, hintOrOptions?)` | `text` | Not blank (`{ hint, shared, readonly }`) |
+| `optionalParagraph(label, hintOrOptions?)` | `text` | May be empty (`{ hint, shared, readonly }`) |
+| `richText(label, hintOrOptions?)` | `richtext` | Not blank (`{ hint, shared, readonly }`) |
+| `choice(label, choices, { hint, shared })` | `select` | Must match one of the declared option keys |
+| `optionalChoice(label, choices, { hint, shared })` | `select` | Defaults to `""`, or matches one of the declared option keys |
 | `image(label, { hint, optional, shared })` | `image`, photo formats | Not blank, unless `optional` |
 | `date(label, { hint, shared })` | `datetime`, date only | A real `YYYY-MM-DD` date |
-| `group(label, shape, collapsed = true)` | `object` | Unknown fields are refused |
-| `list(label, item, { count, optional })` | `list` | Exactly `count` items; otherwise at least one, unless `optional`. Asking for both is an error |
+| `group(label, shape, collapsedOrOptions?)` | `object` | Unknown fields are refused (`{ collapsed, hint, summary }`) |
+| `list(label, item, { count, optional, hint, summary, labelSingular })` | `list` | Exactly `count` items; otherwise at least one, unless `optional`. Asking for both is an error |
 
-`shared: true` keeps one value for every language, edited in the default one.
+`shared: true` keeps one value for every language, edited in the default one. `readonly: true` shows operator-managed values in the CMS without letting editors break them. `RESERVED_SLUGS`, `isSiteSlug`, `LOGIN_CONTENT_FILES`, and `canLoginSavePath` are exported so client tests share the exact Login save rules without hand-copying regexes.
 
 ## Other exports
 
