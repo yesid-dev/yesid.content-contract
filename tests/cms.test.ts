@@ -426,6 +426,7 @@ test('exported Login slug and file save helpers match the login relay rules', ()
   expect(RESERVED_SLUGS.has('login')).toBe(true);
   expect(isSiteSlug('fg-massages')).toBe(true);
   expect(isSiteSlug('admin')).toBe(false);
+  expect(isSiteSlug('oauth')).toBe(false);
   expect(LOGIN_CONTENT_FILES.length).toBe(3);
   expect(canLoginSavePath('src/lib/content/home.fr.json')).toBe(true);
   expect(canLoginSavePath('src/lib/content/posts/ete-a-montreal.fr.md')).toBe(true);

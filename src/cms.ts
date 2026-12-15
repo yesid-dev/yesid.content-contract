@@ -148,7 +148,8 @@ export const RESERVED_SLUGS: ReadonlySet<string> = new Set([
   'privacy',
   'terms',
   'legal',
-  'relay'
+  'relay',
+  'oauth'
 ]);
 
 export const isSiteSlug = (slug: string): boolean =>
