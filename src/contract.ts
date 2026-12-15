@@ -41,6 +41,7 @@ export interface ChoiceFieldOptions {
 
 export interface GroupOptions {
   collapsed?: boolean;
+  optional?: boolean;
   hint?: string;
   summary?: string;
 }
@@ -77,7 +78,7 @@ export const paragraph = (label: string, hintOrOptions?: string | TextFieldOptio
 
 export const optionalParagraph = (label: string, hintOrOptions?: string | TextFieldOptions) => {
   const { hint, shared, readonly: isReadonly } = normalizeTextOptions(hintOrOptions);
-  return withMeta(z.string(), { label, hint, shared, readonly: isReadonly, widget: 'text', optional: true });
+  return withMeta(z.string().default(''), { label, hint, shared, readonly: isReadonly, widget: 'text', optional: true });
 };
 
 export const richText = (label: string, hintOrOptions?: string | TextFieldOptions) => {
@@ -129,7 +130,7 @@ export const optionalChoice = <const V extends string>(
 const PHOTO_FORMATS = 'image/jpeg,image/png,image/webp,image/avif,image/heic,image/heif';
 
 export const image = (label: string, { hint, optional, shared }: { hint?: string; optional?: boolean; shared?: boolean } = {}) =>
-  withMeta(optional ? z.string() : required, { label, hint, widget: 'image', optional, shared, options: { accept: PHOTO_FORMATS } });
+  withMeta(optional ? z.string().default('') : required, { label, hint, widget: 'image', optional, shared, options: { accept: PHOTO_FORMATS } });
 
 /** A calendar date, stored as YYYY-MM-DD so it reads the same in every time zone. */
 export const date = (label: string, { hint, shared }: { hint?: string; shared?: boolean } = {}) =>
@@ -145,6 +146,29 @@ export const group = <Shape extends z.ZodRawShape>(
     label,
     widget: 'object',
     collapsed: opts.collapsed ?? true,
+    optional: opts.optional,
+    hint: opts.hint,
+    summary: opts.summary
+  });
+};
+
+/**
+ * An optional object group (such as per-page SEO overrides): starts collapsed with `required: false`
+ * in Sveltia CMS (no misleading red asterisk) and parses cleanly when omitted, `null`, or empty.
+ */
+export const optionalGroup = <Shape extends z.ZodRawShape>(
+  label: string,
+  shape: Shape,
+  collapsedOrOptions: boolean | Omit<GroupOptions, 'optional'> = true
+) => {
+  const opts: Omit<GroupOptions, 'optional'> =
+    typeof collapsedOrOptions === 'boolean' ? { collapsed: collapsedOrOptions } : collapsedOrOptions;
+  const schema = z.preprocess((value) => (value === null ? undefined : value), z.strictObject(shape).optional());
+  return withMeta(schema, {
+    label,
+    widget: 'object',
+    collapsed: opts.collapsed ?? true,
+    optional: true,
     hint: opts.hint,
     summary: opts.summary
   });

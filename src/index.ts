@@ -7,6 +7,7 @@ export {
   line,
   list,
   optionalChoice,
+  optionalGroup,
   optionalLine,
   optionalParagraph,
   paragraph,
