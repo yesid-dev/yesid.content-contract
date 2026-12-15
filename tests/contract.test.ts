@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { z } from 'zod';
-import { canonicalJson, choice, date, group, image, line, list, optionalChoice, optionalLine, optionalParagraph, paragraph, richText } from '../src/index.ts';
+import { canonicalJson, choice, date, group, image, line, list, optionalChoice, optionalGroup, optionalLine, optionalParagraph, paragraph, richText } from '../src/index.ts';
 
 const contract = z.strictObject({
   hero: group('Top of page', {
@@ -110,4 +110,25 @@ test('choice and optionalChoice restrict values to declared keys', () => {
   expect(opt.safeParse('').success).toBe(true);
   expect(opt.safeParse('tips').success).toBe(true);
   expect(opt.safeParse('typo').success).toBe(false);
+});
+
+test('optionalGroup accepts omitted, null, empty, and partial objects while rejecting unknown keys', () => {
+  const pageWithSeo = z.strictObject({
+    title: line('Title'),
+    seo: optionalGroup('Search & share', {
+      title: optionalLine('SEO title'),
+      description: optionalParagraph('SEO description'),
+      image: image('Share image', { optional: true })
+    })
+  });
+  expect(pageWithSeo.parse({ title: 'Home' }).seo).toBeUndefined();
+  expect(pageWithSeo.parse({ title: 'Home', seo: null }).seo).toBeUndefined();
+  expect(pageWithSeo.parse({ title: 'Home', seo: {} }).seo).toEqual({ title: '', description: '', image: '' });
+  expect(pageWithSeo.parse({ title: 'Home', seo: { title: 'Custom' } }).seo).toEqual({
+    title: 'Custom',
+    description: '',
+    image: ''
+  });
+  expect(pageWithSeo.safeParse({ title: 'Home', seo: { extra: 'nope' } }).success).toBe(false);
+  expect(canonicalJson(pageWithSeo, JSON.stringify({ title: 'Home' }))).toBe(`${JSON.stringify({ title: 'Home' }, null, 2)}\n`);
 });

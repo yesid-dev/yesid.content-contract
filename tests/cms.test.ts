@@ -14,6 +14,7 @@ import {
   line,
   list,
   optionalChoice,
+  optionalGroup,
   optionalLine,
   optionalParagraph,
   paragraph,
@@ -431,4 +432,34 @@ test('exported Login slug and file save helpers match the login relay rules', ()
   expect(canLoginSavePath('static/images/uploads/photo.webp')).toBe(true);
   expect(canLoginSavePath('src/lib/content/posts/nested/entry.fr.md')).toBe(false);
   expect(canLoginSavePath('static/images/uploads/logo.svg')).toBe(false);
+});
+
+test('optionalGroup and optional group() emit required: false on object widgets without losing nested fields', () => {
+  const schema = z.strictObject({
+    seo: optionalGroup(
+      'Search & share (optional)',
+      {
+        title: optionalLine('Title'),
+        image: image('Image', { optional: true })
+      },
+      { hint: 'Leave empty to use defaults.' }
+    ),
+    extra: group('Extra (optional)', { note: optionalLine('Note') }, { optional: true })
+  });
+  const fields = contractFields(schema);
+  expect(named(fields, 'seo')).toMatchObject({
+    name: 'seo',
+    label: 'Search & share (optional)',
+    widget: 'object',
+    collapsed: true,
+    required: false,
+    hint: 'Leave empty to use defaults.'
+  });
+  expect((named(fields, 'seo').fields as CmsField[]).map((f) => f.name)).toEqual(['title', 'image']);
+  expect(named(fields, 'extra')).toMatchObject({
+    name: 'extra',
+    widget: 'object',
+    collapsed: true,
+    required: false
+  });
 });

@@ -221,6 +221,22 @@ function listField(name: string, schema: z.ZodArray<z.ZodType>, meta: FieldMeta)
   };
 }
 
+function unwrapObject(schema: z.ZodType): z.ZodObject | undefined {
+  let current: z.ZodType = schema;
+  while (true) {
+    if (current instanceof z.ZodObject) return current;
+    if (current instanceof z.ZodOptional || current instanceof z.ZodNullable || current instanceof z.ZodDefault) {
+      current = current.unwrap() as z.ZodType;
+      continue;
+    }
+    if (current instanceof z.ZodPipe) {
+      current = current.out as z.ZodType;
+      continue;
+    }
+    return undefined;
+  }
+}
+
 function toField(name: string, schema: z.ZodType): CmsField {
   const meta = metaOf(schema, name);
   const common = {
@@ -231,14 +247,16 @@ function toField(name: string, schema: z.ZodType): CmsField {
   };
 
   if (schema instanceof z.ZodArray) return { ...listField(name, schema as z.ZodArray<z.ZodType>, meta), ...common };
-  if (schema instanceof z.ZodObject) {
+  const objectSchema = unwrapObject(schema);
+  if (objectSchema) {
     return {
       ...common,
       widget: 'object',
       collapsed: meta.collapsed ?? true,
+      ...(meta.optional ? { required: false } : {}),
       ...(meta.summary ? { summary: meta.summary } : {}),
       ...(meta.options ? structuredClone(meta.options) : {}),
-      fields: fieldsOf(schema.shape)
+      fields: fieldsOf(objectSchema.shape)
     };
   }
   return {
