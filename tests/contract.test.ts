@@ -100,6 +100,8 @@ test('canonicalJson only changes the order: a field with a default stays out of 
 test('canonicalJson keeps a key a loose contract ignores, after the ones it knows', () => {
   const loose = z.object({ title: line('Title'), body: line('Body') });
   expect(Object.keys(JSON.parse(canonicalJson(loose, '{"extra":1,"body":"b","title":"a"}')))).toEqual(['title', 'body', 'extra']);
+  const odd = '{"title":"a","body":"b","__proto__":{"toString":"kept","a":1}}';
+  expect(JSON.stringify(JSON.parse(canonicalJson(loose, odd)))).toBe(odd);
 });
 
 test('canonicalJson refuses content the contract refuses', () => {
@@ -180,6 +182,12 @@ test('a whole number refuses decimals, text and an empty field, and keeps to its
   const [limited, free] = contractFields(z.strictObject({ radius, offset: wholeNumber('Offset') }));
   expect(limited).toEqual({ name: 'radius', label: 'Radius', i18n: true, widget: 'number', value_type: 'int', min: 1, max: 50 });
   expect(free).toEqual({ name: 'offset', label: 'Offset', i18n: true, widget: 'number', value_type: 'int' });
+});
+
+test('limits nothing can meet are an error at once, not when an owner fills the field for the first time', () => {
+  for (const limits of [{ min: 10, max: 5 }, { min: 1.5 }, { min: NaN }, { max: Infinity }]) expect(() => wholeNumber('Radius', limits)).toThrow('Radius');
+  for (const count of [-1, 0, 1.5, NaN]) expect(() => list('Steps', line('Step'), { count })).toThrow('Steps');
+  expect(wholeNumber('Radius', { min: 0, max: 0 }).parse(0)).toBe(0);
 });
 
 test('choices keep their values as types', () => {

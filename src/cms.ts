@@ -146,7 +146,8 @@ function refuseRepeats(names: readonly string[], where: string): void {
 }
 
 function checkFilePath({ name, file }: ContentFile, locales: readonly string[]): void {
-  if (locales.length > 1 && !file.includes('{{locale}}')) throw new Error(`The file "${name}" needs {{locale}} in its path, or every language saves over "${file}"`);
+  // Without it, the CMS keeps every language in one file, under a key per language, even when there is only one.
+  if (!file.includes('{{locale}}')) throw new Error(`The file "${name}" needs {{locale}} in its path, "${file}"`);
   for (const locale of locales) {
     const path = file.replaceAll('{{locale}}', locale);
     if (!LOGIN_RULES.paths.file.test(path)) throw new Error(`The login service cannot save "${path}", from the file "${name}": use a JSON file directly in src/lib/content`);
@@ -206,12 +207,12 @@ const LOCKED = { allow_add: false, allow_remove: false, allow_reorder: false };
 function toField(name: string, schema: z.ZodType, inherited = false): CmsField {
   const meta = metaOf(schema, name);
   const { label } = meta;
-  const shared = inherited || meta.shared === true;
-  const i18n = shared ? 'duplicate' : true;
   const collapsed = meta.collapsed ?? true;
   const element = schema instanceof z.ZodArray ? (schema.element as z.ZodType) : undefined;
-  // A list of groups shows each group as a row, so what the group says about itself is shown on the list.
+  // A list of groups shows each group as a row, so what the group says about itself goes for the list.
   const row = element instanceof z.ZodObject ? (element.meta() as Partial<FieldMeta> | undefined) : undefined;
+  const shared = inherited || (meta.shared ?? row?.shared) === true;
+  const i18n = shared ? 'duplicate' : true;
   const hint = meta.hint ?? row?.hint;
   const summary = meta.summary ?? row?.summary;
   const hinted = hint ? { hint } : {};

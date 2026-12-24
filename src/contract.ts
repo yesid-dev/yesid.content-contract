@@ -137,9 +137,12 @@ export const toggle = (label: string, { hint, shared, initial = false }: ToggleO
 
 /** A number without decimals, such as a radius in kilometres. */
 export const wholeNumber = (label: string, { hint, shared, min, max }: WholeNumberOptions = {}) => {
+  const [lowest, highest] = [min ?? Number.MIN_SAFE_INTEGER, max ?? Number.MAX_SAFE_INTEGER];
+  if (!Number.isSafeInteger(lowest) || !Number.isSafeInteger(highest) || lowest > highest) {
+    throw new Error(`The number "${label}" needs whole limits, with min no higher than max`);
+  }
   const limits = { ...(min === undefined ? {} : { min }), ...(max === undefined ? {} : { max }) };
-  const schema = z.int().min(min ?? Number.MIN_SAFE_INTEGER).max(max ?? Number.MAX_SAFE_INTEGER);
-  return describe(schema, { label, hint, widget: 'number', shared, options: { value_type: 'int', ...limits } });
+  return describe(z.int().min(lowest).max(highest), { label, hint, widget: 'number', shared, options: { value_type: 'int', ...limits } });
 };
 
 const describeGroup = <T extends z.ZodType>(schema: T, label: string, collapsedOrOptions: boolean | GroupOptions): T =>
@@ -155,6 +158,7 @@ export const optionalGroup = <Shape extends z.ZodRawShape>(label: string, shape:
 export const list = <Item extends z.ZodType>(label: string, item: Item, { count, optional, hint, shared, summary, labelSingular }: ListOptions = {}) => {
   // One needs exactly `count` items and the other allows none, so a field could not honestly say both.
   if (count !== undefined && optional) throw new Error(`The list "${label}" cannot be both a fixed size and optional`);
+  if (count !== undefined && (!Number.isSafeInteger(count) || count < 1)) throw new Error(`The list "${label}" needs a whole number of items`);
   const schema = count === undefined ? (optional ? z.array(item) : z.array(item).min(1)) : z.array(item).length(count);
   return describe(schema, { label, widget: 'list', count, hint, shared, summary, labelSingular });
 };
@@ -165,9 +169,9 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
 function inOrderOf(parsed: unknown, value: unknown): unknown {
   if (Array.isArray(value) && Array.isArray(parsed)) return value.map((item, index) => inOrderOf(parsed[index], item));
   if (!isRecord(value) || !isRecord(parsed)) return value;
-  const known = Object.keys(parsed).filter((key) => Object.hasOwn(value, key));
-  const others = Object.keys(value).filter((key) => !Object.hasOwn(parsed, key));
-  return Object.fromEntries([...known, ...others].map((key) => [key, inOrderOf(parsed[key], value[key])]));
+  const known = new Set(Object.keys(parsed).filter((key) => Object.hasOwn(value, key)));
+  const others = Object.entries(value).filter(([key]) => !known.has(key));
+  return Object.fromEntries([...[...known].map((key) => [key, inOrderOf(parsed[key], value[key])]), ...others]);
 }
 
 /**
