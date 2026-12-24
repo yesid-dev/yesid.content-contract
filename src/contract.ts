@@ -8,7 +8,7 @@ import { z } from 'zod';
 export interface FieldMeta {
   label: string;
   hint?: string;
-  widget: 'string' | 'text' | 'richtext' | 'image' | 'datetime' | 'select' | 'object' | 'list';
+  widget: 'string' | 'text' | 'richtext' | 'image' | 'datetime' | 'select' | 'boolean' | 'number' | 'object' | 'list';
   /** The owner may leave it empty. */
   optional?: boolean;
   /** Shown in the CMS without allowing edits, for operator-managed settings. */
@@ -17,7 +17,7 @@ export interface FieldMeta {
   count?: number;
   /** Starts closed in the CMS, to keep long forms readable. */
   collapsed?: boolean;
-  /** One value for every language, edited in the default one. */
+  /** One value for every language, edited in the default one. On a group or a list, so is everything inside. */
   shared?: boolean;
   /** Readable row template for a collapsed list or group, such as `{{title}} ({{date}})`. */
   summary?: string;
@@ -38,9 +38,24 @@ export interface ChoiceFieldOptions {
   shared?: boolean;
 }
 
+export interface ToggleOptions {
+  hint?: string;
+  shared?: boolean;
+  /** The value of a new entry, and of content without the field. Off unless set. */
+  initial?: boolean;
+}
+
+export interface WholeNumberOptions {
+  hint?: string;
+  shared?: boolean;
+  min?: number;
+  max?: number;
+}
+
 export interface GroupOptions {
   collapsed?: boolean;
   hint?: string;
+  shared?: boolean;
   summary?: string;
 }
 
@@ -48,12 +63,24 @@ export interface ListOptions {
   count?: number;
   optional?: boolean;
   hint?: string;
+  shared?: boolean;
   summary?: string;
   labelSingular?: string;
 }
 
 /** What the CMS saves for a field left empty. */
-const EMPTY: Record<FieldMeta['widget'], unknown> = { string: '', text: '', richtext: '', image: '', datetime: '', select: '', object: null, list: [] };
+const EMPTY: Record<FieldMeta['widget'], unknown> = {
+  string: '',
+  text: '',
+  richtext: '',
+  image: '',
+  datetime: '',
+  select: '',
+  boolean: false,
+  number: null,
+  object: null,
+  list: []
+};
 
 /** The schema alone decides whether a field is optional, so the build and the CMS cannot disagree about it. */
 const describe = <T extends z.ZodType>(schema: T, meta: Omit<FieldMeta, 'optional'>): T =>
@@ -104,6 +131,17 @@ export const image = (label: string, { hint, optional, shared }: { hint?: string
 export const date = (label: string, { hint, shared }: { hint?: string; shared?: boolean } = {}) =>
   describe(z.iso.date(), { label, hint, widget: 'datetime', shared, options: { format: 'YYYY-MM-DD', time_format: false } });
 
+/** An on/off switch, such as whether an item shows on the site. */
+export const toggle = (label: string, { hint, shared, initial = false }: ToggleOptions = {}) =>
+  describe(z.boolean().default(initial), { label, hint, widget: 'boolean', shared, options: { default: initial } });
+
+/** A number without decimals, such as a radius in kilometres. */
+export const wholeNumber = (label: string, { hint, shared, min, max }: WholeNumberOptions = {}) => {
+  const limits = { ...(min === undefined ? {} : { min }), ...(max === undefined ? {} : { max }) };
+  const schema = z.int().min(min ?? Number.MIN_SAFE_INTEGER).max(max ?? Number.MAX_SAFE_INTEGER);
+  return describe(schema, { label, hint, widget: 'number', shared, options: { value_type: 'int', ...limits } });
+};
+
 const describeGroup = <T extends z.ZodType>(schema: T, label: string, collapsedOrOptions: boolean | GroupOptions): T =>
   describe(schema, { ...(typeof collapsedOrOptions === 'boolean' ? { collapsed: collapsedOrOptions } : collapsedOrOptions), label, widget: 'object' });
 
@@ -114,11 +152,11 @@ export const group = <Shape extends z.ZodRawShape>(label: string, shape: Shape, 
 export const optionalGroup = <Shape extends z.ZodRawShape>(label: string, shape: Shape, collapsedOrOptions: boolean | GroupOptions = true) =>
   describeGroup(z.strictObject(shape).nullish(), label, collapsedOrOptions);
 
-export const list = <Item extends z.ZodType>(label: string, item: Item, { count, optional, hint, summary, labelSingular }: ListOptions = {}) => {
+export const list = <Item extends z.ZodType>(label: string, item: Item, { count, optional, hint, shared, summary, labelSingular }: ListOptions = {}) => {
   // One needs exactly `count` items and the other allows none, so a field could not honestly say both.
   if (count !== undefined && optional) throw new Error(`The list "${label}" cannot be both a fixed size and optional`);
   const schema = count === undefined ? (optional ? z.array(item) : z.array(item).min(1)) : z.array(item).length(count);
-  return describe(schema, { label, widget: 'list', count, hint, summary, labelSingular });
+  return describe(schema, { label, widget: 'list', count, hint, shared, summary, labelSingular });
 };
 
 /** A content file rewritten in the contract's order, which is the order the CMS saves it in. */

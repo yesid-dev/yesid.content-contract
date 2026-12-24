@@ -109,6 +109,21 @@ test('a shared field has one value across languages, every other field is transl
   expect(named(fields, 'title').i18n).toBe(true);
 });
 
+test('a shared group or list shares everything inside it, and nothing beside it', () => {
+  const day = { open: line('Open') };
+  const fields = contractFields(
+    z.strictObject({
+      hours: group('Hours', { days: group('Days', day), closes: line('Closes') }, { shared: true }),
+      areas: list('Areas', z.strictObject({ name: line('Name') }), { shared: true }),
+      towns: list('Towns', line('Town'), { shared: true }),
+      seo: optionalGroup('Search', day, { shared: true }),
+      days: group('Days', day)
+    })
+  );
+  const translated = (name: string) => JSON.stringify(named(fields, name)).includes('"i18n":true');
+  expect(['hours', 'areas', 'towns', 'seo', 'days'].filter(translated)).toEqual(['days']);
+});
+
 test('a field without a label is an error, naming the field', () => {
   expect(() => contractFields(z.strictObject({ loose: z.string() }))).toThrow('loose');
 });

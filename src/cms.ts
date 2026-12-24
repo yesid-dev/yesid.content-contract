@@ -191,7 +191,8 @@ const metaOf = (schema: z.ZodType, name: string): FieldMeta => {
   return meta;
 };
 
-const fieldsOf = (shape: z.ZodRawShape): CmsField[] => Object.entries(shape).map(([name, schema]) => toField(name, schema as z.ZodType));
+const fieldsOf = (shape: z.ZodRawShape, shared = false): CmsField[] =>
+  Object.entries(shape).map(([name, schema]) => toField(name, schema as z.ZodType, shared));
 
 function groupOf(schema: z.ZodType): z.ZodObject | undefined {
   let inner = schema;
@@ -201,10 +202,12 @@ function groupOf(schema: z.ZodType): z.ZodObject | undefined {
 
 const LOCKED = { allow_add: false, allow_remove: false, allow_reorder: false };
 
-function toField(name: string, schema: z.ZodType): CmsField {
+/** `inherited` says a group or list around the field is shared. The CMS follows the innermost setting, so every field repeats it. */
+function toField(name: string, schema: z.ZodType, inherited = false): CmsField {
   const meta = metaOf(schema, name);
   const { label } = meta;
-  const i18n = meta.shared ? 'duplicate' : true;
+  const shared = inherited || meta.shared === true;
+  const i18n = shared ? 'duplicate' : true;
   const collapsed = meta.collapsed ?? true;
   const element = schema instanceof z.ZodArray ? (schema.element as z.ZodType) : undefined;
   // A list of groups shows each group as a row, so what the group says about itself is shown on the list.
@@ -223,11 +226,11 @@ function toField(name: string, schema: z.ZodType): CmsField {
 
   if (element) {
     const size = meta.count === undefined ? {} : { min: meta.count, max: meta.count, ...LOCKED };
-    const items = element instanceof z.ZodObject ? { fields: fieldsOf(element.shape) } : { field: toField('value', element) };
+    const items = element instanceof z.ZodObject ? { fields: fieldsOf(element.shape, shared) } : { field: toField('value', element, shared) };
     return { name, label, widget: 'list', i18n, collapsed, ...settings, ...size, ...items, ...hinted };
   }
   const group = groupOf(schema);
-  if (group) return { name, label, i18n, ...hinted, widget: 'object', collapsed, ...settings, fields: fieldsOf(group.shape) };
+  if (group) return { name, label, i18n, ...hinted, widget: 'object', collapsed, ...settings, fields: fieldsOf(group.shape, shared) };
   return { name, label, i18n, ...hinted, widget: meta.widget, ...settings };
 }
 

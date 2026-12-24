@@ -12,11 +12,15 @@ export {
   optionalParagraph,
   paragraph,
   richText,
+  toggle,
+  wholeNumber,
   type ChoiceFieldOptions,
   type FieldMeta,
   type GroupOptions,
   type ListOptions,
-  type TextFieldOptions
+  type TextFieldOptions,
+  type ToggleOptions,
+  type WholeNumberOptions
 } from './contract.ts';
 export {
   cmsConfig,

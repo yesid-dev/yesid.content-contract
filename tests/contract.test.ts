@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { z } from 'zod';
-import { canonicalJson, choice, contractFields, date, group, image, line, list, optionalChoice, optionalGroup, optionalLine, optionalParagraph, paragraph, richText } from '../src/index.ts';
+import { canonicalJson, choice, contractFields, date, group, image, line, list, optionalChoice, optionalGroup, optionalLine, optionalParagraph, paragraph, richText, toggle, wholeNumber } from '../src/index.ts';
 
 const contract = z.strictObject({
   hero: group('Top of page', {
@@ -148,6 +148,25 @@ test('a field the build refuses empty is one the CMS requires', () => {
     hero: group('Top of page', { note: optionalLine('Note') })
   });
   for (const field of contractFields(page)) expect(field.required).toBeUndefined();
+});
+
+test('a toggle always has a value, so the CMS never marks it as required', () => {
+  const item = z.strictObject({ active: toggle('Shown on the site', { initial: true }), closed: toggle('Closed') });
+  expect(item.parse({})).toEqual({ active: true, closed: false });
+  expect(item.safeParse({ active: 'yes' }).success).toBe(false);
+  const [active, closed] = contractFields(item);
+  expect(active).toEqual({ name: 'active', label: 'Shown on the site', i18n: true, widget: 'boolean', required: false, default: true });
+  expect(closed).toMatchObject({ required: false, default: false });
+});
+
+test('a whole number refuses decimals, text and an empty field, and keeps to its limits', () => {
+  const radius = wholeNumber('Radius', { min: 1, max: 50 });
+  for (const value of [0, 51, 2.5, '12', null, undefined]) expect(radius.safeParse(value).success).toBe(false);
+  expect(radius.parse(12)).toBe(12);
+  expect(wholeNumber('Offset').parse(-3)).toBe(-3);
+  const [limited, free] = contractFields(z.strictObject({ radius, offset: wholeNumber('Offset') }));
+  expect(limited).toEqual({ name: 'radius', label: 'Radius', i18n: true, widget: 'number', value_type: 'int', min: 1, max: 50 });
+  expect(free).toEqual({ name: 'offset', label: 'Offset', i18n: true, widget: 'number', value_type: 'int' });
 });
 
 test('choices keep their values as types', () => {
