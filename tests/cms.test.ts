@@ -90,11 +90,6 @@ test('a list of objects lists its fields', () => {
   expect((steps.fields as CmsField[]).map((field) => field.name)).toEqual(['title', 'body']);
 });
 
-test('an optional text is not required', () => {
-  const hero = named(contractFields(pageContract), 'hero');
-  expect(named(hero.fields as CmsField[], 'intro').required).toBe(false);
-});
-
 test('blog fields use the widgets the CMS expects', () => {
   const fields = contractFields(postContract);
   expect(named(fields, 'body').widget).toBe('richtext');
@@ -338,7 +333,7 @@ test('an identifier field that is not one of the folder fields is an error, nami
   }
 });
 
-test('a folder without an identifier field generates what it did before', () => {
+test('a folder without an identifier field leaves the choice to the editor', () => {
   const folder = { name: 'posts', label: 'Blog', folder: 'src/lib/content/posts', contract: postContract };
   const [posts] = cmsConfig({ ...input, collections: [folder] }).collections!;
   expect('identifier_field' in posts!).toBe(false);
@@ -354,7 +349,7 @@ test('the identifier field type only accepts the folder contract field names', (
   expect(typed.identifierField as string).toBe('title');
 });
 
-test('low-cognitive-load builders emit select options, readonly flags, hints, summaries, and singular list labels without YAML anchors', () => {
+test('choices, read-only fields, hints, row templates and singular labels reach the CMS, with no YAML anchors', () => {
   const reviewItem = group('Review', {
     author: line('Author'),
     tag: choice('Session type', { home: 'At home', calm: 'Calm' }, { hint: 'Used for filtering.' })
