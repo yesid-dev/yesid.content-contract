@@ -1,16 +1,13 @@
 import { expect, test } from 'bun:test';
 import { z } from 'zod';
 import {
-  LOGIN_CONTENT_FILES,
-  RESERVED_SLUGS,
-  canLoginSavePath,
+  LOGIN_RULES,
   choice,
   cmsConfig,
   contractFields,
   date,
   group,
   image,
-  isSiteSlug,
   line,
   list,
   optionalChoice,
@@ -136,7 +133,7 @@ test('a site slug that is not a plain path segment is an error, naming it', () =
 });
 
 test('a slug the login service keeps for itself is an error, naming it', () => {
-  for (const siteSlug of ['auth', 'api', 'admin', 'login', 'editor', 'account', 'privacy', 'terms', 'legal', 'relay']) {
+  for (const siteSlug of LOGIN_RULES.reserved) {
     expect(() => cmsConfig({ ...input, siteSlug })).toThrow(`"${siteSlug}"`);
   }
 });
@@ -422,17 +419,31 @@ test('cmsConfig supports siteUrl, collectionsFirst ordering, and folder display 
   expect(() => cmsConfig({ ...input, siteUrl: 'https://client.example.test/subpath' })).toThrow('site URL');
 });
 
-test('exported Login slug and file save helpers match the login relay rules', () => {
-  expect(RESERVED_SLUGS.has('login')).toBe(true);
-  expect(isSiteSlug('fg-massages')).toBe(true);
-  expect(isSiteSlug('admin')).toBe(false);
-  expect(isSiteSlug('oauth')).toBe(false);
-  expect(LOGIN_CONTENT_FILES.length).toBe(3);
-  expect(canLoginSavePath('src/lib/content/home.fr.json')).toBe(true);
-  expect(canLoginSavePath('src/lib/content/posts/ete-a-montreal.fr.md')).toBe(true);
-  expect(canLoginSavePath('static/images/uploads/photo.webp')).toBe(true);
-  expect(canLoginSavePath('src/lib/content/posts/nested/entry.fr.md')).toBe(false);
-  expect(canLoginSavePath('static/images/uploads/logo.svg')).toBe(false);
+const folderAt = (folder: string) => ({ collections: [{ name: 'posts', label: 'Blog', folder, contract: postContract }] });
+const fileAt = (file: string) => ({ singletons: [{ name: 'home', label: 'Home', file, contract: pageContract }] });
+
+test('a path the login service would refuse to save is an error, naming the path', () => {
+  const refused: [Partial<CmsConfigInput>, string][] = [
+    [fileAt('content/home.{{locale}}.json'), 'content/home.fr.json'],
+    [fileAt('src/lib/content/pages/home.{{locale}}.json'), 'src/lib/content/pages/home.fr.json'],
+    [fileAt('src/lib/content/home.{{locale}}.yml'), 'src/lib/content/home.fr.yml'],
+    [{ fileGroups: [{ name: 'pages', label: 'Pages', files: fileAt('home.{{locale}}.json').singletons }] }, 'home.fr.json'],
+    [folderAt('content/posts'), 'content/posts/entry.fr.md'],
+    [folderAt('src/lib/content/Case-Studies'), 'src/lib/content/Case-Studies/entry.fr.md'],
+    [folderAt('src/lib/content/blog/posts'), 'src/lib/content/blog/posts/entry.fr.md'],
+    [folderAt('src/lib/content/posts/'), 'src/lib/content/posts//entry.fr.md']
+  ];
+  for (const [setup, path] of refused) expect(() => cmsConfig({ ...input, ...setup })).toThrow(`"${path}"`);
+});
+
+test('a file without a language in its path is an error when the site has several, because they would share one file', () => {
+  const shared = fileAt('src/lib/content/home.json');
+  expect(() => cmsConfig({ ...input, ...shared })).toThrow('{{locale}}');
+  expect(() => cmsConfig({ ...input, ...shared, locales: ['fr'] })).not.toThrow();
+});
+
+test('the login service saves uploads where the configuration puts them', () => {
+  expect(LOGIN_RULES.paths.upload.test(`${cmsConfig(input).media_folder}/mon-ete.webp`)).toBe(true);
 });
 
 test('an optional group is not required, and keeps its fields, hint and closed start', () => {
