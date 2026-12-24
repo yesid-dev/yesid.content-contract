@@ -19,7 +19,7 @@ export interface FieldMeta {
   collapsed?: boolean;
   /** One value for every language, edited in the default one. */
   shared?: boolean;
-  /** Readable row template for collapsed list or object items, such as `{{title}} ({{date}})`. */
+  /** Readable row template for a collapsed list or group, such as `{{title}} ({{date}})`. */
   summary?: string;
   /** Singular button label for a list, so the CMS says "+ Add Question" instead of "+ Add Questions". */
   labelSingular?: string;
@@ -36,12 +36,10 @@ export interface TextFieldOptions {
 export interface ChoiceFieldOptions {
   hint?: string;
   shared?: boolean;
-  optional?: boolean;
 }
 
 export interface GroupOptions {
   collapsed?: boolean;
-  optional?: boolean;
   hint?: string;
   summary?: string;
 }
@@ -54,132 +52,73 @@ export interface ListOptions {
   labelSingular?: string;
 }
 
-const withMeta = <T extends z.ZodType>(schema: T, meta: FieldMeta): T => schema.meta(meta as unknown as Record<string, unknown>) as T;
+/** What the CMS saves for a field left empty. */
+const EMPTY: Record<FieldMeta['widget'], unknown> = { string: '', text: '', richtext: '', image: '', datetime: '', select: '', object: null, list: [] };
 
-const normalizeTextOptions = (hintOrOptions?: string | TextFieldOptions): TextFieldOptions =>
-  typeof hintOrOptions === 'string' ? { hint: hintOrOptions } : (hintOrOptions ?? {});
+/** The schema alone decides whether a field is optional, so the build and the CMS cannot disagree about it. */
+const describe = <T extends z.ZodType>(schema: T, meta: Omit<FieldMeta, 'optional'>): T =>
+  schema.meta({ ...meta, optional: schema.safeParse(EMPTY[meta.widget]).success }) as T;
 
 const required = z.string().refine((value) => value.trim().length > 0, 'This text cannot be empty');
+const anyText = z.string().default('');
 
-export const line = (label: string, hintOrOptions?: string | TextFieldOptions) => {
-  const { hint, shared, readonly: isReadonly } = normalizeTextOptions(hintOrOptions);
-  return withMeta(required, { label, hint, shared, readonly: isReadonly, widget: 'string' });
-};
+const textBuilder =
+  <T extends z.ZodType>(widget: FieldMeta['widget'], schema: T) =>
+  (label: string, hintOrOptions: string | TextFieldOptions = {}): T =>
+    describe(schema, { ...(typeof hintOrOptions === 'string' ? { hint: hintOrOptions } : hintOrOptions), label, widget });
 
-export const optionalLine = (label: string, hintOrOptions?: string | TextFieldOptions) => {
-  const { hint, shared, readonly: isReadonly } = normalizeTextOptions(hintOrOptions);
-  return withMeta(z.string().default(''), { label, hint, shared, readonly: isReadonly, widget: 'string', optional: true });
-};
+export const line = textBuilder('string', required);
+export const optionalLine = textBuilder('string', anyText);
+export const paragraph = textBuilder('text', required);
+export const optionalParagraph = textBuilder('text', anyText);
+export const richText = textBuilder('richtext', required);
 
-export const paragraph = (label: string, hintOrOptions?: string | TextFieldOptions) => {
-  const { hint, shared, readonly: isReadonly } = normalizeTextOptions(hintOrOptions);
-  return withMeta(required, { label, hint, shared, readonly: isReadonly, widget: 'text' });
-};
-
-export const optionalParagraph = (label: string, hintOrOptions?: string | TextFieldOptions) => {
-  const { hint, shared, readonly: isReadonly } = normalizeTextOptions(hintOrOptions);
-  return withMeta(z.string().default(''), { label, hint, shared, readonly: isReadonly, widget: 'text', optional: true });
-};
-
-export const richText = (label: string, hintOrOptions?: string | TextFieldOptions) => {
-  const { hint, shared, readonly: isReadonly } = normalizeTextOptions(hintOrOptions);
-  return withMeta(required, { label, hint, shared, readonly: isReadonly, widget: 'richtext' });
-};
+function choicesOf<V extends string>(label: string, choices: Record<V, string>) {
+  const entries = Object.entries(choices) as [V, string][];
+  if (entries.length === 0) throw new Error(`The choice "${label}" needs at least one option`);
+  return {
+    values: entries.map(([value]) => value) as [V, ...V[]],
+    options: { options: entries.map(([value, choiceLabel]) => ({ value, label: choiceLabel })) }
+  };
+}
 
 /** A fixed set of labeled options so owners pick a choice instead of typing accent-sensitive codes. */
-export const choice = <const V extends string>(
-  label: string,
-  choices: Record<V, string>,
-  options: { hint?: string; shared?: boolean } = {}
-) => {
-  const entries = Object.entries(choices) as [V, string][];
-  if (entries.length === 0) throw new Error(`The choice "${label}" needs at least one option`);
-  const values = entries.map(([value]) => value) as [V, ...V[]];
-  return withMeta(z.enum(values), {
-    label,
-    hint: options.hint,
-    shared: options.shared,
-    widget: 'select',
-    options: { options: entries.map(([value, choiceLabel]) => ({ value, label: choiceLabel })) }
-  });
+export const choice = <const V extends string>(label: string, choices: Record<V, string>, { hint, shared }: ChoiceFieldOptions = {}) => {
+  const { values, options } = choicesOf(label, choices);
+  return describe(z.enum(values), { label, hint, shared, widget: 'select', options });
 };
 
-export const optionalChoice = <const V extends string>(
-  label: string,
-  choices: Record<V, string>,
-  options: { hint?: string; shared?: boolean } = {}
-) => {
-  const entries = Object.entries(choices) as [V, string][];
-  if (entries.length === 0) throw new Error(`The choice "${label}" needs at least one option`);
-  const allowed = new Set<string>(entries.map(([value]) => value));
-  const schema = z
-    .string()
-    .default('')
-    .refine((value) => value === '' || allowed.has(value), `Expected one of: ${[...allowed].join(', ')}`);
-  return withMeta(schema, {
-    label,
-    hint: options.hint,
-    shared: options.shared,
-    optional: true,
-    widget: 'select',
-    options: { options: entries.map(([value, choiceLabel]) => ({ value, label: choiceLabel })) }
-  });
+export const optionalChoice = <const V extends string>(label: string, choices: Record<V, string>, { hint, shared }: ChoiceFieldOptions = {}) => {
+  const { values, options } = choicesOf(label, choices);
+  // `never`, because TypeScript cannot see that a generic list of values contains ''.
+  return describe(z.enum(['', ...values]).default('' as never), { label, hint, shared, widget: 'select', options });
 };
 
 /** Photo formats the CMS converts on upload. SVG and animated GIF would stay as they are. */
 const PHOTO_FORMATS = 'image/jpeg,image/png,image/webp,image/avif,image/heic,image/heif';
 
 export const image = (label: string, { hint, optional, shared }: { hint?: string; optional?: boolean; shared?: boolean } = {}) =>
-  withMeta(optional ? z.string().default('') : required, { label, hint, widget: 'image', optional, shared, options: { accept: PHOTO_FORMATS } });
+  describe(optional ? anyText : required, { label, hint, widget: 'image', shared, options: { accept: PHOTO_FORMATS } });
 
 /** A calendar date, stored as YYYY-MM-DD so it reads the same in every time zone. */
 export const date = (label: string, { hint, shared }: { hint?: string; shared?: boolean } = {}) =>
-  withMeta(z.iso.date(), { label, hint, widget: 'datetime', shared, options: { format: 'YYYY-MM-DD', time_format: false } });
+  describe(z.iso.date(), { label, hint, widget: 'datetime', shared, options: { format: 'YYYY-MM-DD', time_format: false } });
 
-export const group = <Shape extends z.ZodRawShape>(
-  label: string,
-  shape: Shape,
-  collapsedOrOptions: boolean | GroupOptions = true
-) => {
-  const opts: GroupOptions = typeof collapsedOrOptions === 'boolean' ? { collapsed: collapsedOrOptions } : collapsedOrOptions;
-  return withMeta(z.strictObject(shape), {
-    label,
-    widget: 'object',
-    collapsed: opts.collapsed ?? true,
-    optional: opts.optional,
-    hint: opts.hint,
-    summary: opts.summary
-  });
-};
+const describeGroup = <T extends z.ZodType>(schema: T, label: string, collapsedOrOptions: boolean | GroupOptions): T =>
+  describe(schema, { ...(typeof collapsedOrOptions === 'boolean' ? { collapsed: collapsedOrOptions } : collapsedOrOptions), label, widget: 'object' });
 
-/**
- * An optional object group (such as per-page SEO overrides): starts collapsed with `required: false`
- * in Sveltia CMS (no misleading red asterisk) and parses cleanly when omitted, `null`, or empty.
- */
-export const optionalGroup = <Shape extends z.ZodRawShape>(
-  label: string,
-  shape: Shape,
-  collapsedOrOptions: boolean | Omit<GroupOptions, 'optional'> = true
-) => {
-  const opts: Omit<GroupOptions, 'optional'> =
-    typeof collapsedOrOptions === 'boolean' ? { collapsed: collapsedOrOptions } : collapsedOrOptions;
-  const schema = z.preprocess((value) => (value === null ? undefined : value), z.strictObject(shape).optional());
-  return withMeta(schema, {
-    label,
-    widget: 'object',
-    collapsed: opts.collapsed ?? true,
-    optional: true,
-    hint: opts.hint,
-    summary: opts.summary
-  });
-};
+export const group = <Shape extends z.ZodRawShape>(label: string, shape: Shape, collapsedOrOptions: boolean | GroupOptions = true) =>
+  describeGroup(z.strictObject(shape), label, collapsedOrOptions);
 
-export const list = <Item extends z.ZodType>(label: string, item: Item, options: ListOptions = {}) => {
-  const { count, optional, hint, summary, labelSingular } = options;
+/** A group the owner may leave out, such as a page's search overrides. The CMS saves `null` for it, which is kept as it is. */
+export const optionalGroup = <Shape extends z.ZodRawShape>(label: string, shape: Shape, collapsedOrOptions: boolean | GroupOptions = true) =>
+  describeGroup(z.strictObject(shape).nullish(), label, collapsedOrOptions);
+
+export const list = <Item extends z.ZodType>(label: string, item: Item, { count, optional, hint, summary, labelSingular }: ListOptions = {}) => {
   // One needs exactly `count` items and the other allows none, so a field could not honestly say both.
   if (count !== undefined && optional) throw new Error(`The list "${label}" cannot be both a fixed size and optional`);
   const schema = count === undefined ? (optional ? z.array(item) : z.array(item).min(1)) : z.array(item).length(count);
-  return withMeta(schema, { label, widget: 'list', count, optional, hint, summary, labelSingular });
+  return describe(schema, { label, widget: 'list', count, hint, summary, labelSingular });
 };
 
 /** A content file rewritten in the contract's order, which is the order the CMS saves it in. */

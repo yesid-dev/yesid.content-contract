@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { z } from 'zod';
-import { canonicalJson, choice, date, group, image, line, list, optionalChoice, optionalGroup, optionalLine, optionalParagraph, paragraph, richText } from '../src/index.ts';
+import { canonicalJson, choice, contractFields, date, group, image, line, list, optionalChoice, optionalGroup, optionalLine, optionalParagraph, paragraph, richText } from '../src/index.ts';
 
 const contract = z.strictObject({
   hero: group('Top of page', {
@@ -112,23 +112,46 @@ test('choice and optionalChoice restrict values to declared keys', () => {
   expect(opt.safeParse('typo').success).toBe(false);
 });
 
-test('optionalGroup accepts omitted, null, empty, and partial objects while rejecting unknown keys', () => {
-  const pageWithSeo = z.strictObject({
+test('optionalGroup may be left out, and still refuses a misspelled field', () => {
+  const page = z.strictObject({ title: line('Title'), seo: optionalGroup('Search & share', { title: optionalLine('SEO title') }) });
+  expect(page.parse({ title: 'Home' }).seo).toBeUndefined();
+  expect(page.parse({ title: 'Home', seo: {} }).seo).toEqual({ title: '' });
+  expect(page.safeParse({ title: 'Home', seo: { extra: 'nope' } }).success).toBe(false);
+});
+
+test('what the CMS saves for an empty optional field passes, and canonicalJson keeps it, so the save publishes', () => {
+  const page = z.strictObject({
+    note: optionalLine('Note'),
+    intro: optionalParagraph('Introduction'),
+    topic: optionalChoice('Topic', { tips: 'Tips' }),
+    photo: image('Photo', { optional: true }),
+    links: list('Links', line('Link'), { optional: true }),
+    seo: optionalGroup('Search & share', { title: line('SEO title') })
+  });
+  const saved = `${JSON.stringify({ note: '', intro: '', topic: '', photo: '', links: [], seo: null }, null, 2)}\n`;
+  expect(canonicalJson(page, saved)).toBe(saved);
+  expect(contractFields(page).map(({ name, required }) => [name, required])).toEqual(
+    ['note', 'intro', 'topic', 'photo', 'links', 'seo'].map((name) => [name, false])
+  );
+});
+
+test('a field the build refuses empty is one the CMS requires', () => {
+  const page = z.strictObject({
     title: line('Title'),
-    seo: optionalGroup('Search & share', {
-      title: optionalLine('SEO title'),
-      description: optionalParagraph('SEO description'),
-      image: image('Share image', { optional: true })
-    })
+    body: paragraph('Text'),
+    article: richText('Article'),
+    kind: choice('Kind', { a: 'A' }),
+    photo: image('Photo'),
+    published: date('Published'),
+    links: list('Links', line('Link')),
+    steps: list('Steps', line('Step'), { count: 2 }),
+    hero: group('Top of page', { note: optionalLine('Note') })
   });
-  expect(pageWithSeo.parse({ title: 'Home' }).seo).toBeUndefined();
-  expect(pageWithSeo.parse({ title: 'Home', seo: null }).seo).toBeUndefined();
-  expect(pageWithSeo.parse({ title: 'Home', seo: {} }).seo).toEqual({ title: '', description: '', image: '' });
-  expect(pageWithSeo.parse({ title: 'Home', seo: { title: 'Custom' } }).seo).toEqual({
-    title: 'Custom',
-    description: '',
-    image: ''
-  });
-  expect(pageWithSeo.safeParse({ title: 'Home', seo: { extra: 'nope' } }).success).toBe(false);
-  expect(canonicalJson(pageWithSeo, JSON.stringify({ title: 'Home' }))).toBe(`${JSON.stringify({ title: 'Home' }, null, 2)}\n`);
+  for (const field of contractFields(page)) expect(field.required).toBeUndefined();
+});
+
+test('choices keep their values as types', () => {
+  const topic: '' | 'tips' | 'news' = optionalChoice('Topic', { tips: 'Tips', news: 'News' }).parse('tips');
+  const kind: 'home' | 'clinic' = choice('Kind', { home: 'At home', clinic: 'Clinic' }).parse('home');
+  expect([topic, kind]).toEqual(['tips', 'home']);
 });

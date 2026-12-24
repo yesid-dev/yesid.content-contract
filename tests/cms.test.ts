@@ -435,32 +435,17 @@ test('exported Login slug and file save helpers match the login relay rules', ()
   expect(canLoginSavePath('static/images/uploads/logo.svg')).toBe(false);
 });
 
-test('optionalGroup and optional group() emit required: false on object widgets without losing nested fields', () => {
-  const schema = z.strictObject({
-    seo: optionalGroup(
-      'Search & share (optional)',
-      {
-        title: optionalLine('Title'),
-        image: image('Image', { optional: true })
-      },
-      { hint: 'Leave empty to use defaults.' }
-    ),
-    extra: group('Extra (optional)', { note: optionalLine('Note') }, { optional: true })
-  });
-  const fields = contractFields(schema);
-  expect(named(fields, 'seo')).toMatchObject({
-    name: 'seo',
-    label: 'Search & share (optional)',
-    widget: 'object',
-    collapsed: true,
-    required: false,
-    hint: 'Leave empty to use defaults.'
-  });
-  expect((named(fields, 'seo').fields as CmsField[]).map((f) => f.name)).toEqual(['title', 'image']);
-  expect(named(fields, 'extra')).toMatchObject({
-    name: 'extra',
-    widget: 'object',
-    collapsed: true,
-    required: false
-  });
+test('an optional group is not required, and keeps its fields, hint and closed start', () => {
+  const [seo] = contractFields(
+    z.strictObject({ seo: optionalGroup('Search & share', { title: optionalLine('Title') }, { hint: 'Leave empty to use defaults.' }) })
+  );
+  expect(seo).toMatchObject({ widget: 'object', collapsed: true, required: false, hint: 'Leave empty to use defaults.' });
+  expect((seo!.fields as CmsField[]).map(({ name }) => name)).toEqual(['title']);
+});
+
+test('a group used as a list item gives the list its row template and hint, unless the list has its own', () => {
+  const review = group('Review', { author: line('Author') }, { summary: '{{author}}', hint: 'One per client.' });
+  const fields = contractFields(z.strictObject({ all: list('Reviews', review), best: list('Best', review, { summary: 'Top: {{author}}', hint: 'Three at most.' }) }));
+  expect(named(fields, 'all')).toMatchObject({ summary: '{{author}}', hint: 'One per client.' });
+  expect(named(fields, 'best')).toMatchObject({ summary: 'Top: {{author}}', hint: 'Three at most.' });
 });

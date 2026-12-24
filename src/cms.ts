@@ -203,70 +203,42 @@ const metaOf = (schema: z.ZodType, name: string): FieldMeta => {
 
 const fieldsOf = (shape: z.ZodRawShape): CmsField[] => Object.entries(shape).map(([name, schema]) => toField(name, schema as z.ZodType));
 
-function listField(name: string, schema: z.ZodArray<z.ZodType>, meta: FieldMeta): CmsField {
-  const { element } = schema;
-  const items = element instanceof z.ZodObject ? { fields: fieldsOf(element.shape) } : { field: toField('value', element) };
-  const locked = meta.count === undefined ? {} : { min: meta.count, max: meta.count, allow_add: false, allow_remove: false, allow_reorder: false };
-  return {
-    name,
-    label: meta.label,
-    ...(meta.labelSingular ? { label_singular: meta.labelSingular } : {}),
-    widget: 'list',
-    i18n: true,
-    collapsed: true,
-    ...(meta.optional ? { required: false } : {}),
-    ...(meta.summary ? { summary: meta.summary } : {}),
-    ...locked,
-    ...(meta.options ? structuredClone(meta.options) : {}),
-    ...items
-  };
+function groupOf(schema: z.ZodType): z.ZodObject | undefined {
+  let inner = schema;
+  while (inner instanceof z.ZodOptional || inner instanceof z.ZodNullable) inner = inner.unwrap() as z.ZodType;
+  return inner instanceof z.ZodObject ? inner : undefined;
 }
 
-function unwrapObject(schema: z.ZodType): z.ZodObject | undefined {
-  let current: z.ZodType = schema;
-  while (true) {
-    if (current instanceof z.ZodObject) return current;
-    if (current instanceof z.ZodOptional || current instanceof z.ZodNullable || current instanceof z.ZodDefault) {
-      current = current.unwrap() as z.ZodType;
-      continue;
-    }
-    if (current instanceof z.ZodPipe) {
-      current = current.out as z.ZodType;
-      continue;
-    }
-    return undefined;
-  }
-}
+const LOCKED = { allow_add: false, allow_remove: false, allow_reorder: false };
 
 function toField(name: string, schema: z.ZodType): CmsField {
   const meta = metaOf(schema, name);
-  const common = {
-    name,
-    label: meta.label,
-    i18n: meta.shared ? ('duplicate' as const) : (true as const),
-    ...(meta.hint ? { hint: meta.hint } : {})
-  };
-
-  if (schema instanceof z.ZodArray) return { ...listField(name, schema as z.ZodArray<z.ZodType>, meta), ...common };
-  const objectSchema = unwrapObject(schema);
-  if (objectSchema) {
-    return {
-      ...common,
-      widget: 'object',
-      collapsed: meta.collapsed ?? true,
-      ...(meta.optional ? { required: false } : {}),
-      ...(meta.summary ? { summary: meta.summary } : {}),
-      ...(meta.options ? structuredClone(meta.options) : {}),
-      fields: fieldsOf(objectSchema.shape)
-    };
-  }
-  return {
-    ...common,
-    widget: meta.widget,
+  const { label } = meta;
+  const i18n = meta.shared ? 'duplicate' : true;
+  const collapsed = meta.collapsed ?? true;
+  const element = schema instanceof z.ZodArray ? (schema.element as z.ZodType) : undefined;
+  // A list of groups shows each group as a row, so what the group says about itself is shown on the list.
+  const row = element instanceof z.ZodObject ? (element.meta() as Partial<FieldMeta> | undefined) : undefined;
+  const hint = meta.hint ?? row?.hint;
+  const summary = meta.summary ?? row?.summary;
+  const hinted = hint ? { hint } : {};
+  const settings = {
     ...(meta.optional ? { required: false } : {}),
     ...(meta.readonly ? { readonly: true } : {}),
-    ...(meta.options ? structuredClone(meta.options) : {})
+    ...(summary ? { summary } : {}),
+    ...(meta.labelSingular ? { label_singular: meta.labelSingular } : {}),
+    // Cloned, so a builder used twice does not become a YAML anchor.
+    ...structuredClone(meta.options)
   };
+
+  if (element) {
+    const size = meta.count === undefined ? {} : { min: meta.count, max: meta.count, ...LOCKED };
+    const items = element instanceof z.ZodObject ? { fields: fieldsOf(element.shape) } : { field: toField('value', element) };
+    return { name, label, widget: 'list', i18n, collapsed, ...settings, ...size, ...items, ...hinted };
+  }
+  const group = groupOf(schema);
+  if (group) return { name, label, i18n, ...hinted, widget: 'object', collapsed, ...settings, fields: fieldsOf(group.shape) };
+  return { name, label, i18n, ...hinted, widget: meta.widget, ...settings };
 }
 
 const toFile = ({ name, label, file, contract }: ContentFile): CmsFile => ({
