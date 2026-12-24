@@ -100,6 +100,8 @@ test('canonicalJson only changes the order: a field with a default stays out of 
 test('canonicalJson keeps a key a loose contract ignores, after the ones it knows', () => {
   const loose = z.object({ title: line('Title'), body: line('Body') });
   expect(Object.keys(JSON.parse(canonicalJson(loose, '{"extra":1,"body":"b","title":"a"}')))).toEqual(['title', 'body', 'extra']);
+  const odd = '{"title":"a","body":"b","__proto__":{"toString":"kept","a":1}}';
+  expect(JSON.stringify(JSON.parse(canonicalJson(loose, odd)))).toBe(odd);
 });
 
 test('canonicalJson refuses content the contract refuses', () => {

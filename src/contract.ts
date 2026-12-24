@@ -165,9 +165,9 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
 function inOrderOf(parsed: unknown, value: unknown): unknown {
   if (Array.isArray(value) && Array.isArray(parsed)) return value.map((item, index) => inOrderOf(parsed[index], item));
   if (!isRecord(value) || !isRecord(parsed)) return value;
-  const known = Object.keys(parsed).filter((key) => Object.hasOwn(value, key));
-  const others = Object.keys(value).filter((key) => !Object.hasOwn(parsed, key));
-  return Object.fromEntries([...known, ...others].map((key) => [key, inOrderOf(parsed[key], value[key])]));
+  const known = new Set(Object.keys(parsed).filter((key) => Object.hasOwn(value, key)));
+  const others = Object.entries(value).filter(([key]) => !known.has(key));
+  return Object.fromEntries([...[...known].map((key) => [key, inOrderOf(parsed[key], value[key])]), ...others]);
 }
 
 /**

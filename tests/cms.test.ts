@@ -446,10 +446,8 @@ test('a path the login service would refuse to save is an error, naming the path
   for (const [setup, path] of refused) expect(() => cmsConfig({ ...input, ...setup })).toThrow(`"${path}"`);
 });
 
-test('a file without a language in its path is an error when the site has several, because they would share one file', () => {
-  const shared = fileAt('src/lib/content/home.json');
-  expect(() => cmsConfig({ ...input, ...shared })).toThrow('{{locale}}');
-  expect(() => cmsConfig({ ...input, ...shared, locales: ['fr'] })).not.toThrow();
+test('a file without a language in its path is an error, even with one language, because the CMS would nest its content under it', () => {
+  for (const locales of [['fr', 'en'], ['fr']]) expect(() => cmsConfig({ ...input, ...fileAt('src/lib/content/home.json'), locales })).toThrow('{{locale}}');
 });
 
 test('the login service saves uploads where the configuration puts them', () => {
@@ -469,4 +467,9 @@ test('a group used as a list item gives the list its row template and hint, unle
   const fields = contractFields(z.strictObject({ all: list('Reviews', review), best: list('Best', review, { summary: 'Top: {{author}}', hint: 'Three at most.' }) }));
   expect(named(fields, 'all')).toMatchObject({ summary: '{{author}}', hint: 'One per client.' });
   expect(named(fields, 'best')).toMatchObject({ summary: 'Top: {{author}}', hint: 'Three at most.' });
+});
+
+test('a shared group used as a list item shares the whole list', () => {
+  const town = group('Town', { name: line('Name') }, { shared: true });
+  expect(JSON.stringify(contractFields(z.strictObject({ towns: list('Towns', town) })))).not.toContain('"i18n":true');
 });
