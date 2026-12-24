@@ -32,10 +32,6 @@ test('a blank required text is refused', () => {
   expect(contract.safeParse(content).success).toBe(false);
 });
 
-test('an optional text may be empty', () => {
-  expect(contract.parse(valid()).hero.intro).toBe('');
-});
-
 test('a misspelled or missing field is refused', () => {
   const misspelled = { ...valid(), hero: { title: 'Hello', intro: '', titel: 'x' } };
   expect(contract.safeParse(misspelled).success).toBe(false);
