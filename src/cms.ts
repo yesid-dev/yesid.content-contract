@@ -1,6 +1,7 @@
 /** Turns a Content Contract into the configuration Sveltia CMS reads. Meant for build time. */
 import { z } from 'zod';
 import type { FieldMeta } from './contract.ts';
+import { LOGIN_RULES, isSiteSlug } from './login.ts';
 
 export interface CmsField {
   name: string;
@@ -14,7 +15,7 @@ export interface CmsField {
 export interface ContentFile {
   name: string;
   label: string;
-  /** Path from the repository root, with `{{locale}}` where the language goes. */
+  /** Path from the repository root, directly in `src/lib/content`, with `{{locale}}` where the language goes. */
   file: string;
   contract: z.ZodObject;
 }
@@ -29,6 +30,7 @@ export interface ContentFolder<Contract extends z.ZodObject = z.ZodObject> {
   /** Entry list summary template, such as `{{title}} ({{date}})`. */
   summary?: string;
   sortableFields?: readonly string[];
+  /** Path from the repository root: `src/lib/content/` and one lowercase name. */
   folder: string;
   contract: Contract;
   /**
@@ -65,8 +67,6 @@ export interface CmsConfigInput {
   /** Put addable folders (such as Blog) ahead of file groups in the CMS sidebar. */
   collectionsFirst?: boolean;
   branch?: string;
-  mediaFolder?: string;
-  publicFolder?: string;
 }
 
 export interface CmsConfig {
@@ -137,39 +137,27 @@ const SAFE_UPLOADS = {
   }
 } as const;
 
-/** Site names the login service keeps for its own pages: `RESERVED` in yesid.login. It refuses them either way; this says so at build time. */
-export const RESERVED_SLUGS: ReadonlySet<string> = new Set([
-  'auth',
-  'api',
-  'admin',
-  'login',
-  'editor',
-  'account',
-  'privacy',
-  'terms',
-  'legal',
-  'relay',
-  'oauth'
-]);
-
-export const isSiteSlug = (slug: string): boolean =>
-  typeof slug === 'string' && /^[a-z0-9][a-z0-9.-]{0,62}$/.test(slug) && !RESERVED_SLUGS.has(slug);
-
-/** File path patterns accepted by yesid.login's save relay (`CONTENT_FILES` in yesid.login). */
-export const LOGIN_CONTENT_FILES: readonly RegExp[] = [
-  /^src\/lib\/content\/[\w.-]+\.json$/,
-  /^src\/lib\/content\/[a-z][a-z0-9-]*\/[\w.~-]+\.md$/,
-  /^static\/images\/uploads\/[\w~-]+\.(webp|png|jpe?g|avif)$/
-];
-
-export const canLoginSavePath = (path: string): boolean => LOGIN_CONTENT_FILES.some((rule) => rule.test(path));
-
 /** HTTP or HTTPS and a host, with nothing after it, in any spelling a browser accepts. */
 const isOrigin = (value: string): boolean => /^https?:\/\/[^/\\?#@\s]+$/i.test(value) && URL.canParse(value);
 
 function refuseRepeats(names: readonly string[], where: string): void {
   const repeated = names.find((name, index) => names.indexOf(name) !== index);
   if (repeated !== undefined) throw new Error(`The name "${repeated}" is used twice in ${where}`);
+}
+
+function checkFilePath({ name, file }: ContentFile, locales: readonly string[]): void {
+  if (locales.length > 1 && !file.includes('{{locale}}')) throw new Error(`The file "${name}" needs {{locale}} in its path, or every language saves over "${file}"`);
+  for (const locale of locales) {
+    const path = file.replaceAll('{{locale}}', locale);
+    if (!LOGIN_RULES.paths.file.test(path)) throw new Error(`The login service cannot save "${path}", from the file "${name}": use a JSON file directly in src/lib/content`);
+  }
+}
+
+function checkFolderPath({ name, folder }: ContentFolder<any>, locales: readonly string[]): void {
+  for (const locale of locales) {
+    const path = `${folder}/entry.${locale}.md`;
+    if (!LOGIN_RULES.paths.entry.test(path)) throw new Error(`The login service cannot save "${path}", from the folder "${name}": use src/lib/content/ and one lowercase name`);
+  }
 }
 
 /** Refuses a setup that would only fail later, in the editor or on the login service. */
@@ -187,6 +175,8 @@ function checkInput({ repo, loginOrigin, siteSlug, siteUrl, locales, defaultLoca
   refuseRepeats(singletons.map(({ name }) => name), 'the singletons');
   refuseRepeats([...fileGroups, ...collections].map(({ name }) => name), 'the file groups and collections');
   for (const { label, files } of fileGroups) refuseRepeats(files.map(({ name }) => name), `the group "${label}"`);
+  for (const file of [...singletons, ...fileGroups.flatMap(({ files }) => files)]) checkFilePath(file, locales);
+  for (const folder of collections) checkFolderPath(folder, locales);
   // Own keys only, so a name like `toString` is not taken for a field.
   for (const { name, contract, identifierField } of collections) {
     if (identifierField !== undefined && !Object.hasOwn(contract.shape, identifierField)) {
@@ -298,8 +288,9 @@ export function cmsConfig(input: CmsConfigInput): CmsConfig {
       graphql_api_root: `${loginOrigin}/${siteSlug}`
     },
     ...(siteUrl ? { site_url: siteUrl, display_url: siteUrl } : {}),
-    media_folder: input.mediaFolder ?? 'static/images/uploads',
-    public_folder: input.publicFolder ?? '/images/uploads',
+    // The one folder the login service saves uploads in, and its address on the site.
+    media_folder: 'static/images/uploads',
+    public_folder: '/images/uploads',
     slug: structuredClone(PLAIN_SLUGS),
     media_libraries: structuredClone(SAFE_UPLOADS),
     i18n: { structure: 'multiple_files', locales: [...locales], default_locale: defaultLocale },
