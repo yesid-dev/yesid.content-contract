@@ -159,5 +159,22 @@ export const list = <Item extends z.ZodType>(label: string, item: Item, { count,
   return describe(schema, { label, widget: 'list', count, hint, shared, summary, labelSingular });
 };
 
-/** A content file rewritten in the contract's order, which is the order the CMS saves it in. */
-export const canonicalJson = (contract: z.ZodType, text: string): string => `${JSON.stringify(contract.parse(JSON.parse(text)), null, 2)}\n`;
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** `value` with its keys in the order of `parsed`, the same content read through its contract. */
+function inOrderOf(parsed: unknown, value: unknown): unknown {
+  if (Array.isArray(value) && Array.isArray(parsed)) return value.map((item, index) => inOrderOf(parsed[index], item));
+  if (!isRecord(value) || !isRecord(parsed)) return value;
+  const known = Object.keys(parsed).filter((key) => Object.hasOwn(value, key));
+  const others = Object.keys(value).filter((key) => !Object.hasOwn(parsed, key));
+  return Object.fromEntries([...known, ...others].map((key) => [key, inOrderOf(parsed[key], value[key])]));
+}
+
+/**
+ * A content file rewritten in the contract's order, which is the order the CMS saves it in. It throws on content the contract
+ * refuses, and adds, drops or changes nothing: an owner who had the editor open while a field was added saves a file without it.
+ */
+export const canonicalJson = (contract: z.ZodType, text: string): string => {
+  const content: unknown = JSON.parse(text);
+  return `${JSON.stringify(inOrderOf(contract.parse(content), content), null, 2)}\n`;
+};

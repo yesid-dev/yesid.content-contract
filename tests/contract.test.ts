@@ -89,6 +89,23 @@ test('canonicalJson rewrites a file in the contract order, so an editor save sta
   expect(canonicalJson(contract, shuffled)).toBe(`${JSON.stringify(valid(), null, 2)}\n`);
 });
 
+test('canonicalJson only changes the order: a field with a default stays out of a file saved without it', () => {
+  const page = z.strictObject({
+    title: line('Title'),
+    note: optionalLine('Note'),
+    questions: list('Questions', group('Question', { active: toggle('Shown', { initial: true }), text: line('Text') }))
+  });
+  const saved = `${JSON.stringify({ title: 'Home', questions: [{ text: 'Why?' }, { active: false, text: 'How?' }] }, null, 2)}\n`;
+  expect(canonicalJson(page, saved)).toBe(saved);
+  const shuffled = JSON.stringify({ questions: [{ text: 'Why?' }, { text: 'How?', active: false }], title: 'Home' });
+  expect(canonicalJson(page, shuffled)).toBe(saved);
+});
+
+test('canonicalJson keeps a key a loose contract ignores, after the ones it knows', () => {
+  const loose = z.object({ title: line('Title'), body: line('Body') });
+  expect(Object.keys(JSON.parse(canonicalJson(loose, '{"extra":1,"body":"b","title":"a"}')))).toEqual(['title', 'body', 'extra']);
+});
+
 test('canonicalJson refuses content the contract refuses', () => {
   expect(() => canonicalJson(contract, JSON.stringify({ ...valid(), extra: true }))).toThrow();
 });
