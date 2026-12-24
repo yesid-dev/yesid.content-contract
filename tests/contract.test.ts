@@ -184,6 +184,12 @@ test('a whole number refuses decimals, text and an empty field, and keeps to its
   expect(free).toEqual({ name: 'offset', label: 'Offset', i18n: true, widget: 'number', value_type: 'int' });
 });
 
+test('limits nothing can meet are an error at once, not when an owner fills the field for the first time', () => {
+  for (const limits of [{ min: 10, max: 5 }, { min: 1.5 }, { min: NaN }, { max: Infinity }]) expect(() => wholeNumber('Radius', limits)).toThrow('Radius');
+  for (const count of [-1, 0, 1.5, NaN]) expect(() => list('Steps', line('Step'), { count })).toThrow('Steps');
+  expect(wholeNumber('Radius', { min: 0, max: 0 }).parse(0)).toBe(0);
+});
+
 test('choices keep their values as types', () => {
   const topic: '' | 'tips' | 'news' = optionalChoice('Topic', { tips: 'Tips', news: 'News' }).parse('tips');
   const kind: 'home' | 'clinic' = choice('Kind', { home: 'At home', clinic: 'Clinic' }).parse('home');

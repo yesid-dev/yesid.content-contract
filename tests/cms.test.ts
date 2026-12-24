@@ -469,7 +469,8 @@ test('a group used as a list item gives the list its row template and hint, unle
   expect(named(fields, 'best')).toMatchObject({ summary: 'Top: {{author}}', hint: 'Three at most.' });
 });
 
-test('a shared group used as a list item shares the whole list', () => {
+test('a shared group used as a list item shares the whole list, unless the list says otherwise', () => {
   const town = group('Town', { name: line('Name') }, { shared: true });
   expect(JSON.stringify(contractFields(z.strictObject({ towns: list('Towns', town) })))).not.toContain('"i18n":true');
+  expect(JSON.stringify(contractFields(z.strictObject({ towns: list('Towns', town, { shared: false }) })))).not.toContain('duplicate');
 });

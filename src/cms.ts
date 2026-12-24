@@ -211,7 +211,7 @@ function toField(name: string, schema: z.ZodType, inherited = false): CmsField {
   const element = schema instanceof z.ZodArray ? (schema.element as z.ZodType) : undefined;
   // A list of groups shows each group as a row, so what the group says about itself goes for the list.
   const row = element instanceof z.ZodObject ? (element.meta() as Partial<FieldMeta> | undefined) : undefined;
-  const shared = inherited || meta.shared === true || row?.shared === true;
+  const shared = inherited || (meta.shared ?? row?.shared) === true;
   const i18n = shared ? 'duplicate' : true;
   const hint = meta.hint ?? row?.hint;
   const summary = meta.summary ?? row?.summary;
